@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assertNoRefreshRollback } from './refresh-order.mjs';
+import { assertNoRefreshRollback, assertNoStaleRefreshError } from './refresh-order.mjs';
 import { makeReport, older, newer } from './example.mjs';
 
 test('reproduces rollback from 5400 back to zero with an unguarded report', async () => {
@@ -30,4 +30,36 @@ test('propagates a real older-refresh failure rather than treating it as a pass'
     },
     read: () => newer, older, newer,
   }), /render failed/);
+});
+
+function statusView(guarded) {
+  let runs = 0;
+  let state = { total: 0, offline: false };
+  return {
+    async refresh(load) {
+      const mine = ++runs;
+      try {
+        const total = await load();
+        if (!guarded || mine === runs) state = { total, offline: false };
+      } catch {
+        if (!guarded || mine === runs) state = { ...state, offline: true };
+      }
+    },
+    read: () => state,
+  };
+}
+
+test('detects an older error overwriting newer online status', async () => {
+  const v = statusView(false);
+  await assert.rejects(assertNoStaleRefreshError({ ...v, newer: 80,
+    expected: { total: 80, offline: false } }), /older failed refresh/);
+  assert.deepEqual(v.read(), { total: 80, offline: true });
+});
+test('ignores an obsolete error after a newer success', async () => {
+  await assertNoStaleRefreshError({ ...statusView(true), newer: 80,
+    expected: { total: 80, offline: false } });
+});
+test('does not pass an unobserved positive control', async () => {
+  await assert.rejects(assertNoStaleRefreshError({ refresh: () => {}, read: () => 0,
+    newer: 80 }), /positive control failed/);
 });

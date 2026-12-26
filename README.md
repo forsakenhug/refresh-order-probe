@@ -37,3 +37,17 @@ The bundled regression uses synthetic data corresponding to a reported
 0/5400-second dashboard refresh race in
 [Timebox #426](https://github.com/crimsoncaius/timebox/issues/426).
 It is not a patch, an upstream test, or a validation against Timebox's API.
+
+## Check an older failure too
+
+`assertNoStaleRefreshError({ refresh, read, newer, expected })` rejects the
+older load after the newer success has rendered. Include the visible online,
+error or status indicator in `read`, not just the returned data. Your refresh
+adapter should complete once it has handled the obsolete error; unexpected
+exceptions still fail the check.
+
+In an isolated reproduction of [KYUU #80](https://github.com/Link2theWorld/kyuu/issues/80)
+at `b2e4f7e`, the original refresh functions kept the newer score but flipped
+the UI offline after the older failure. A generation check in both the success
+and failure paths preserved the newer data and status. This used mocked API
+responses and repaint, not the live dashboard.
